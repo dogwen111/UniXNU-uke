@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   metal:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -44,10 +44,11 @@ jobs:
           export PATH="$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$PATH"
           python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
           python3 scripts/make-gpu-addon.py --publish --no-daemon build/native-metal-plugin-ios27/gpuaddon.bin
+          tar -C build -czf uke-metal.tar.gz native-metal-plugin-ios27
         env:
           ADRENO_PLUGIN_DIR: ${{ github.workspace }}/build/native-metal-plugin-ios27
       - uses: actions/upload-artifact@v4
         with:
           name: uke-metal-ios27
-          path: build/native-metal-plugin-ios27/
+          path: uke-metal.tar.gz
           if-no-files-found: error
