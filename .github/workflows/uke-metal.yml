@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: UniXNU/Adreno740
-          ref: 9bf9160945029173f2c64a688f8caed8d74927c5
+          repository: Allenwdk/Adreno735
+          ref: 06c4c3a6fb54c528d3af46404232bd00719fdac4
           path: drivers/Adreno740
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -37,6 +37,7 @@ jobs:
       - name: Build and audit iOS 27 NativeMetal
         run: |
           set -euo pipefail
+          echo '64656b3ae2260822ea4992afe9152d2e5acc1ac9fe7068f2a5d096afed6173d6  drivers/Adreno740/NativeAdrenoABI.h' | shasum -a 256 -c -
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
@@ -44,6 +45,7 @@ jobs:
           export PATH="$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$PATH"
           python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
           python3 scripts/make-gpu-addon.py --publish --no-daemon build/native-metal-plugin-ios27/gpuaddon.bin
+          shasum -a 256 drivers/Adreno740/NativeAdrenoABI.h drivers/GopFramebuffer/NativeGOPWire.h > build/native-metal-plugin-ios27/ABI.sha256
           tar -C build -czf uke-metal.tar.gz native-metal-plugin-ios27
         env:
           ADRENO_PLUGIN_DIR: ${{ github.workspace }}/build/native-metal-plugin-ios27
