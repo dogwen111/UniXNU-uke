@@ -8,44 +8,46 @@ permissions:
   contents: read
 jobs:
   metal:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: Allenwdk/UniXNU
-          ref: c0d82c0a52884217aca1e56eecf35453675bf2f9
+          repository: UniXNU/UniXNU
+          ref: ae0b6c4f0b57503eeafd2d796ca98abb81c5342a
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: Allenwdk/NativeMetal
-          ref: 6204e70f0a5725962f7c753c9b52c57cff886680
+          repository: UniXNU/NativeMetal
+          ref: 2ff51c48d99817a3ae586108388e8a3af4cd219b
           path: drivers/NativeMetal
           persist-credentials: false
-      - name: Check link SDK
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/Adreno740
+          ref: 9bf9160945029173f2c64a688f8caed8d74927c5
+          path: drivers/Adreno740
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/GopFramebuffer
+          ref: 9c23b508716d5aef18e2cbc319fcb7c8c1e00444
+          path: drivers/GopFramebuffer
+          persist-credentials: false
+      - name: Build and audit iOS 27 NativeMetal
         run: |
+          set -euo pipefail
           xcodebuild -version
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "$SDK"
-          find "$SDK" -iname 'IOGPU*' -o -name IOKit.tbd
-          printf 'int check(void){return 0;}\n' | xcrun --sdk iphoneos clang -target arm64e-apple-ios27.0 -isysroot "$SDK" -bundle -x c - -F"$SDK/System/Library/PrivateFrameworks" -framework IOKit -framework IOGPU -o "$RUNNER_TEMP/link-test"
-      - name: Compile
-        run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          rustup toolchain install 1.98.0 --component rust-src --profile minimal
-          brew list llvm >/dev/null || brew install llvm
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
-          python3 -m venv .cache/mesa-venv
-          source .cache/mesa-venv/bin/activate
-          pip install meson ninja mako pyyaml packaging ply capstone
-          git init .cache/mesa-work
-          git -C .cache/mesa-work fetch --depth=1 https://gitlab.freedesktop.org/mesa/mesa.git 85fda3b36405bcaea8bffc64aa4f2651dc90770d
-          python3 scripts/build-native-metal-ios27.py --header-sdk "$SDK" --link-sdk "$SDK"
+          xcrun --sdk iphoneos --show-sdk-path
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          for t in llvm ninja bison; do brew list --versions "$t" || brew install "$t"; done
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$PATH"
+          python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
+          python3 scripts/make-gpu-addon.py --publish --no-daemon build/native-metal-plugin-ios27/gpuaddon.bin
+        env:
+          ADRENO_PLUGIN_DIR: ${{ github.workspace }}/build/native-metal-plugin-ios27
       - uses: actions/upload-artifact@v4
         with:
-          name: uke-metal
-          path: |
-            build/native-metal-ios27/*
-            !build/native-metal-ios27/cargo
-            !build/native-metal-ios27/*.a
-            !build/native-metal-ios27/*.o
+          name: uke-metal-ios27
+          path: build/native-metal-plugin-ios27/
+          if-no-files-found: error
