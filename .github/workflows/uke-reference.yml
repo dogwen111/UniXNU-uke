@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   reference:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       XNU_KERNEL_CHAINED_FIXUPS: '1'
@@ -51,6 +51,8 @@ jobs:
             fi
           done
           { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
+          # Match the ARM64e feature flags in unixnu/kernel.py for the patched XNU tree.
+          sed -i '' 's/-DXNU_NATIVE_PAN=1/-mcpu=apple-a14 -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
           python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
           cd comparison/build/xnu/fileset-reference
           k=mach.release.bcm2837.unstripped.noctf
@@ -66,6 +68,7 @@ jobs:
           cp "$d"/mach.release.bcm2837.unstripped.* "$d"/*/{lto-command.json,inputs.json,omitted-unavailable-forced-exports.json} result/ 2>/dev/null || true
           for log in "$d"/*/lto-build.log; do
             if test -f "$log"; then
+              tail -25 "$log" | cut -c1-300
               grep -E 'error:|Undefined symbols|ld: |not found' "$log" | tail -40 | cut -c1-300 || true
               gzip -c "$log" >result/lto.log.gz
             fi
