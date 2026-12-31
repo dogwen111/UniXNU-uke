@@ -1,0 +1,62 @@
+name: Uke 24A446 Wi-Fi launchd cache
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-cache.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cache:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: c0d82c0a52884217aca1e56eecf35453675bf2f9
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU-uke
+          ref: 84197ad85a0c9a952d012ae9fafd451cd2c437e1
+          path: device
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: uke-wifi-supplicant
+          run-id: 52992846479
+          github-token: ${{ github.token }}
+          path: input
+      - name: Verify signed service
+        run: |
+          python3 device/scripts/build-wifi-userspace.py wifi ios27 --binary input/unixnu-wpa_supplicant --expect-cdhash 46ab50f643658d10e624cc9ccf6ecd26569faddf
+      - name: Fetch public OS member with pinned profile
+        run: |
+          df -h .
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          PYTHONPATH=scripts python3 -u - <<'PY'
+          import tomllib
+          from types import SimpleNamespace
+          from pathlib import Path
+          from unixnu.ipsw import Ipsw,decrypt_aea
+          profile=tomllib.loads(Path('profiles/os/ipados-27.0.1-24A446/profile.toml').read_text())
+          spec=profile['ipsw']
+          spec.setdefault('sha256',{})['043-68950-668.dmg.aea']='ada8410520eefa0b4dfda5f8881a7a3a6c908f7705c734837b6a9c1ef267ebdd'
+          member=Ipsw(SimpleNamespace(board=profile,out_root=Path('out')),spec['url']).extract('OS')
+          assert member.name=='043-68950-668.dmg.aea'
+          decrypt_aea(member).rename('OS.dmg')
+          PY
+      - name: Validate cache with Apple libxpc and codesign
+        run: |
+          mkdir os
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/os" OS.dmg
+          trap 'hdiutil detach "$PWD/os"' EXIT
+          python3 device/scripts/build-wifi-launchd-cache-macos.py --core . --device device --source os/System/Library/xpc/launchd.plist --signature os/System/Library/xpc/launchd.plist.sig --daemons wifi/daemons --output cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uke-wifi-apple-cache
+          retention-days: 1
+          path: cache/
+          if-no-files-found: error
