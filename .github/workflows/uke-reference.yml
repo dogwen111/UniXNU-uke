@@ -70,7 +70,7 @@ jobs:
           PY
           mv comparison/.cache/xnu-work previous
           cp -R previous/EXTERNAL_HEADERS/TrustCache fresh/EXTERNAL_HEADERS/
-          cp -Rn previous/iokit/DriverKit/. fresh/iokit/DriverKit/
+          rsync -a --ignore-existing previous/iokit/DriverKit/ fresh/iokit/DriverKit/
           mv fresh comparison/.cache/xnu-work
           cp -R core/scripts/linux comparison/scripts/
           python3 comparison/scripts/linux/prepare-xnu.py source
@@ -85,6 +85,10 @@ jobs:
             fi
           done
           { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
+          # Apple clang 17 omits the ARMv8.2 macro required by the AMP scheduler.
+          xcrun clang -arch arm64e -dM -E -x c /dev/null > result/target-macros.txt
+          grep -q '__ARM_FEATURE_ATOMICS' result/target-macros.txt
+          sed -i '' 's/-DXNU_NATIVE_PAN=1/-D__ARM_ARCH_8_2__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
           python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
           cd comparison/build/xnu/fileset-reference
           k=mach.release.bcm2837.unstripped.noctf
