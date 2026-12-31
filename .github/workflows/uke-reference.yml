@@ -89,6 +89,49 @@ jobs:
           xcrun clang -arch arm64e -dM -E -x c /dev/null > result/target-macros.txt
           grep -q '__ARM_FEATURE_ATOMICS' result/target-macros.txt
           sed -i '' 's/-DXNU_NATIVE_PAN=1/-D__ARM_ARCH_8_2__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
+          fetch_tree cpu UniXNU/ArmCpu 93a5030c5d983d0ef90f0fca93879d6e36ad1ba8
+          fetch_tree dt UniXNU/ArmDTPlatform 417ff95d6a6e8607ddea9309ec45c3bfd4a67c60
+          cat >rebuild-drivers.py <<'PY'
+          from pathlib import Path
+          import subprocess as sp, json, sys
+          out=Path(sys.argv[1])
+          recipe=out/'lto-obj/RELEASE_ARM64_BCM2837/iokit/RELEASE/IOPlatformExpert.cpo.json'
+          rec=json.loads(recipe.read_text().strip().rstrip(','))
+          for folder, name, libdir in [('cpu','ArmCpu','armcpu'), ('dt','ArmDTPlatform','armdt-platform')]:
+              src=Path(folder, name+'.cpp').resolve()
+              obj=out/(name+'.o')
+              cmd=[]
+              skip=False
+              for a in rec['arguments']:
+                  if skip:
+                      skip=False
+                      continue
+                  if a in ('-o','-MF','-MT','-MJ','-serialize-diagnostics'):
+                      skip=True
+                      continue
+                  if a==rec['file'] or a.endswith('/IOPlatformExpert.cpp') or a.startswith('-flto') or a in ('-MMD','-MD','-emit-llvm'):
+                      continue
+                  cmd.append(a)
+              cmd += ['-Wno-error','-fno-lto','-c',str(src),'-o',str(obj)]
+              sp.run(cmd,cwd=rec['directory'],check=True)
+              lib=Path('comparison/build',libdir,'lib'+name+'.a').resolve()
+              sp.run(['xcrun','ar','rcs',str(obj.with_suffix('.a')),str(obj)],check=True)
+              obj.with_suffix('.a').replace(lib)
+              sp.run(['shasum','-a','256',str(lib)],check=True)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('comparison/scripts/build-fileset-release-reference.py')
+          s=p.read_text()
+          hook='    stub_names = '
+          assert s.count(hook)==1
+          s=s.replace(hook,'''    subprocess.run(['python3','rebuild-drivers.py',str(output)],check=True)
+              for lib in forced:
+                  inputs['archives'][str(lib.relative_to(root))]=file_hash(lib)
+              (output/'inputs.json').write_text(json.dumps(inputs,indent=2))
+          ''' + hook)
+          p.write_text(s)
+          PY
           python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
           cd comparison/build/xnu/fileset-reference
           k=mach.release.bcm2837.unstripped.noctf
