@@ -58,7 +58,11 @@ jobs:
           for name in ('linux', 'freebsd'):
               source = lock[name]
               directory = component / 'deps' / name
-              if not directory.exists():
+              if name == 'freebsd':
+                  subprocess.run(['git','init',str(directory)],check=True)
+                  subprocess.run(['git','-C',str(directory),'remote','add','origin',source['url']],check=True)
+                  subprocess.run(['git','-C',str(directory),'fetch','--depth=1','--filter=blob:none','origin',source['commit']],check=True)
+              elif not directory.exists():
                   # Shallow like the module's own fetch: the server ignores blob
                   # filters, and the supplicant build only needs the locked tree.
                   subprocess.run(['git', 'clone', '--depth', '1', '--branch', source['ref'],
