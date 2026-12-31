@@ -1,0 +1,51 @@
+name: Uke NativeMetal 24A446
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-metal.yml']
+permissions:
+  contents: read
+jobs:
+  metal:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: c0d82c0a52884217aca1e56eecf35453675bf2f9
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/NativeMetal
+          ref: 6204e70f0a5725962f7c753c9b52c57cff886680
+          path: drivers/NativeMetal
+          persist-credentials: false
+      - name: Check link SDK
+        run: |
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "$SDK"
+          find "$SDK" -iname 'IOGPU*' -o -name IOKit.tbd
+          printf 'int check(void){return 0;}\n' | xcrun --sdk iphoneos clang -target arm64e-apple-ios27.0 -isysroot "$SDK" -bundle -x c - -F"$SDK/System/Library/PrivateFrameworks" -framework IOKit -framework IOGPU -o "$RUNNER_TEMP/link-test"
+      - name: Compile
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          rustup toolchain install 1.98.0 --component rust-src --profile minimal
+          brew list llvm >/dev/null || brew install llvm
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          python3 -m venv .cache/mesa-venv
+          source .cache/mesa-venv/bin/activate
+          pip install meson ninja mako pyyaml packaging ply capstone
+          git init .cache/mesa-work
+          git -C .cache/mesa-work fetch --depth=1 https://gitlab.freedesktop.org/mesa/mesa.git 85fda3b36405bcaea8bffc64aa4f2651dc90770d
+          python3 scripts/build-native-metal-ios27.py --header-sdk "$SDK" --link-sdk "$SDK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uke-metal
+          path: |
+            build/native-metal-ios27/*
+            !build/native-metal-ios27/cargo
+            !build/native-metal-ios27/*.a
+            !build/native-metal-ios27/*.o
