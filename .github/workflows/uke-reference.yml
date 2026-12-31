@@ -8,7 +8,7 @@ permissions:
   contents: write
 jobs:
   reference:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       XNU_KERNEL_CHAINED_FIXUPS: '1'
@@ -43,9 +43,13 @@ jobs:
       - name: Build comparison kernel
         run: |
           set -euo pipefail
-          if test -d /Applications/Xcode_26.6.app; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
-          fi
+          ls -d /Applications/Xcode*.app
+          for ver in 26.6 26.5 26.4 26.3 26.2 26.1 26.0; do
+            if test -d "/Applications/Xcode_$ver.app"; then
+              export DEVELOPER_DIR="/Applications/Xcode_$ver.app/Contents/Developer"
+              break
+            fi
+          done
           { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
           python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
           cd comparison/build/xnu/fileset-reference
