@@ -1,0 +1,86 @@
+name: Uke 24A446 Bluetooth and backlight
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-radio.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cache:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: c0d82c0a52884217aca1e56eecf35453675bf2f9
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU-uke
+          ref: 84197ad85a0c9a952d012ae9fafd451cd2c437e1
+          path: device
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/QcaBluetooth
+          ref: a84d7d3117af0e8d723ce7350d247fbec3939a25
+          path: QcaBluetooth
+          persist-credentials: false
+      - name: Compile Bluetooth and brightness helpers
+        run: |
+          python3 QcaBluetooth/tools/build-bluetool.py --output helpers/bluetool
+          python3 QcaBluetooth/tools/build-type0.py --output helpers/type0
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun clang -target arm64e-apple-ios27.0 -isysroot "$sdk" -fobjc-arc -fblocks -O2 -Wall -Wextra -Werror -dynamiclib scripts/appsync/BacklightMode.m device/package/UkeBrightnessTransactions.m -framework Foundation -install_name /usr/lib/UniXNUBacklight.dylib -Wl,-compatibility_version,1 -Wl,-current_version,1 -o helpers/UniXNUBacklight.dylib
+          codesign -f -s - --pagesize 4096 --identifier org.unixnu.backlight helpers/UniXNUBacklight.dylib
+          codesign --verify --strict helpers/UniXNUBacklight.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helpers
+          path: helpers/
+      - uses: actions/download-artifact@v4
+        with:
+          name: uke-wifi-apple-cache
+          run-id: 52996560790
+          github-token: ${{ github.token }}
+          path: wifi
+      - name: Fetch public OS member with pinned profile
+        run: |
+          df -h .
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          PYTHONPATH=scripts python3 -u - <<'PY'
+          import tomllib
+          from types import SimpleNamespace
+          from pathlib import Path
+          from unixnu.ipsw import Ipsw,decrypt_aea
+          profile=tomllib.loads(Path('profiles/os/ipados-27.0.1-24A446/profile.toml').read_text())
+          spec=profile['ipsw']
+          spec.setdefault('sha256',{})['043-68950-668.dmg.aea']='ada8410520eefa0b4dfda5f8881a7a3a6c908f7705c734837b6a9c1ef267ebdd'
+          member=Ipsw(SimpleNamespace(board=profile,out_root=Path('out')),spec['url']).extract('OS')
+          assert member.name=='043-68950-668.dmg.aea'
+          decrypt_aea(member).rename('OS.dmg')
+          PY
+      - name: Validate cache with Apple libxpc and codesign
+        run: |
+          mkdir os
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/os" OS.dmg
+          trap 'hdiutil detach "$PWD/os"' EXIT
+          python3 - <<'PY'
+          import json,runpy,plistlib
+          from pathlib import Path
+          p=Path('cache')
+          p.mkdir()
+          merge=runpy.run_path('device/scripts/build-bluetooth-runtime.py')['merge_cache']
+          _,r=merge(Path('wifi/launchd.plist').read_bytes(),Path('wifi/launchd.plist.sig').read_bytes(),Path('os/System/Library/xpc/launchd.plist'),plistlib.loads(Path('helpers/bluetool/com.apple.BlueTool.plist').read_bytes()),p)
+          assert r['apple_libxpc_and_codesign_verified']
+          (p/'cache-report.json').write_text(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bluetooth-cache
+          retention-days: 1
+          path: cache/
+          if-no-files-found: error
