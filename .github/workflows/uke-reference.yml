@@ -19,9 +19,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name=="uke-reference-inputs-24A446") | .assets[] | select(.name=="uke-reference-inputs.tar.gz") | .id')
-          [[ "$id" =~ ^[0-9]+$ ]] || { echo 'Missing or ambiguous draft asset'; exit 1; }
-          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" >inputs.tar.gz
+          gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name=="uke-reference-inputs-24A446") | .assets[] | select(.state=="uploaded") | [.name,.id] | @tsv' >assets.tsv
+          fetch_asset() {
+            local id
+            id=$(awk -v key="$1" '$1==key {print $2}' assets.tsv)
+            [[ "$id" =~ ^[0-9]+$ ]] || { echo "Missing or ambiguous $1" >&2; exit 1; }
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+          }
+          if grep -q '^uke-reference-inputs\.tar\.gz[[:space:]]' assets.tsv; then
+            fetch_asset uke-reference-inputs.tar.gz >inputs.tar.gz
+          else
+            for n in {0..7}; do fetch_asset "uke.part0$n" >>inputs.tar.gz; done
+          fi
           echo '33f0b309d34716c4bd59b6039ec6dc343e267d6b5e54b81764193a1d29f642cc  inputs.tar.gz' | shasum -a 256 -c -
           mkdir comparison result
           tar xzf inputs.tar.gz -C comparison
