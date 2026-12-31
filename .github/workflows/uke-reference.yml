@@ -40,6 +40,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Reconstruct November 2 XNU sources
+        run: |
+          set -euo pipefail
+          fetch_tree() {
+            mkdir "$1"
+            curl --retry 3 -fsSL "https://codeload.github.com/$2/tar.gz/$3" -o "$1.tgz"
+            test "$(gzip -dc "$1.tgz" | git get-tar-commit-id || true)" = "$3"
+            tar -xzf "$1.tgz" --strip-components=1 -C "$1"
+          }
+          fetch_tree fresh apple-oss-distributions/xnu ac9718fb1af618d5ce8678d0dc6e8a58f252216f
+          fetch_tree core UniXNU/UniXNU 04573c510c5fd4892ca6948739389141cc9e05f5
+          fetch_tree soc Allenwdk/UniXNU-sm7675-common c4463748d52539cf9f95227f5a248ed31eb6e1ac
+          fetch_tree device Allenwdk/UniXNU-uke d76f775a3cd01962152a511c07ac68c0c4abb244
+          python3 - <<'PY' | tee result/patches.txt
+          import subprocess as sp
+          from pathlib import Path
+          c=Path('core')
+          arch=c/'profiles/arch/arm64e'
+          series=[arch/'patches/xnu/series', Path('soc/patches/xnu-12377/series'),c/'profiles/os/ipados-27.0.1-24A446/patches/xnu/series',Path('device/patches/xnu-12377/series')]
+          for f in series:
+              for l in f.read_text().splitlines():
+                  l=l.split('#')[0].strip()
+                  if not l:continue
+                  if l.startswith("uke-deferred-"): break
+                  p=(arch/l[5:] if l.startswith('arch:') else f.parent/l).resolve()
+                  print(p.name,flush=True)
+                  sp.run(['git','apply','--whitespace=nowarn',str(p)],cwd='fresh',check=True)
+          PY
+          mv comparison/.cache/xnu-work previous
+          cp -R previous/EXTERNAL_HEADERS/TrustCache fresh/EXTERNAL_HEADERS/
+          cp -Rn previous/iokit/DriverKit/. fresh/iokit/DriverKit/
+          mv fresh comparison/.cache/xnu-work
+          cp -R core/scripts/linux comparison/scripts/
+          python3 comparison/scripts/linux/prepare-xnu.py source
       - name: Build comparison kernel
         run: |
           set -euo pipefail
@@ -51,12 +85,11 @@ jobs:
             fi
           done
           { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
-          # Match the ARM64e feature flags in unixnu/kernel.py for the patched XNU tree.
-          sed -i '' 's/-DXNU_NATIVE_PAN=1/-mcpu=apple-a14 -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
           python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
           cd comparison/build/xnu/fileset-reference
           k=mach.release.bcm2837.unstripped.noctf
           test -s "$k"
+          xcrun otool -l "$k" >"$GITHUB_WORKSPACE/result/layout.txt"
           file "$k"
           xcrun lipo "$k" -verify_arch arm64e
           shasum -a 256 "$k" | tee "$GITHUB_WORKSPACE/result/SHA256SUMS"
