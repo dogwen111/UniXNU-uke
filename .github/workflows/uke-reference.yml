@@ -49,6 +49,8 @@ jobs:
             test "$(gzip -dc "$1.tgz" | git get-tar-commit-id || true)" = "$3"
             tar -xzf "$1.tgz" --strip-components=1 -C "$1"
           }
+          fetch_tree cpu UniXNU/ArmCpu 93a5030c5d983d0ef90f0fca93879d6e36ad1ba8
+          fetch_tree dt UniXNU/ArmDTPlatform 417ff95d6a6e8607ddea9309ec45c3bfd4a67c60
           fetch_tree fresh apple-oss-distributions/xnu ac9718fb1af618d5ce8678d0dc6e8a58f252216f
           fetch_tree core UniXNU/UniXNU 04573c510c5fd4892ca6948739389141cc9e05f5
           fetch_tree soc Allenwdk/UniXNU-sm7675-common c4463748d52539cf9f95227f5a248ed31eb6e1ac
@@ -89,8 +91,6 @@ jobs:
           xcrun clang -arch arm64e -dM -E -x c /dev/null > result/target-macros.txt
           grep -q '__ARM_FEATURE_ATOMICS' result/target-macros.txt
           sed -i '' 's/-DXNU_NATIVE_PAN=1/-D__ARM_ARCH_8_2__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
-          fetch_tree cpu UniXNU/ArmCpu 93a5030c5d983d0ef90f0fca93879d6e36ad1ba8
-          fetch_tree dt UniXNU/ArmDTPlatform 417ff95d6a6e8607ddea9309ec45c3bfd4a67c60
           cat >rebuild-drivers.py <<'PY'
           from pathlib import Path
           import subprocess as sp, json, sys
