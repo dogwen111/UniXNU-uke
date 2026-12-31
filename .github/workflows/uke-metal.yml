@@ -49,6 +49,16 @@ jobs:
           echo "$PWD/.cache/mesa-venv/bin" >> "$GITHUB_PATH"
           test -x /usr/local/opt/bison/bin/bison || HOMEBREW_NO_AUTO_UPDATE=1 brew install bison
           echo "/usr/local/opt/bison/bin" >> "$GITHUB_PATH"
+      - name: Install prebuilt GLSL compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -p "$RUNNER_TEMP/shader-tools" -c conda-forge glslang spirv-tools
+          export PATH="$RUNNER_TEMP/shader-tools/bin:$PATH"
+          if ! command -v glslangValidator; then ln -s "$(command -v glslang)" "$RUNNER_TEMP/shader-tools/bin/glslangValidator"; fi
+          glslangValidator --version
+          echo "$RUNNER_TEMP/shader-tools/bin" >> "$GITHUB_PATH"
       - name: Build pinned Mesa compiler archives
         run: |
           PYTHONPATH=scripts python3 -u - <<'PY'
