@@ -1,0 +1,27 @@
+name: Uke iOS 27 audio HAL
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-audio.yml']
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU-uke
+          ref: 84197ad85a0c9a952d012ae9fafd451cd2c437e1
+          persist-credentials: false
+      - run: |
+          python3 scripts/build-sheng-audio-hal.py build/audio arm64e-apple-ios27.0
+          xcrun lipo -info build/audio/ShengAudio.driver/ShengAudio
+          codesign --verify --strict build/audio/ShengAudio.driver
+          tar -C build -czf uke-audio.tar.gz audio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uke-audio
+          path: uke-audio.tar.gz
