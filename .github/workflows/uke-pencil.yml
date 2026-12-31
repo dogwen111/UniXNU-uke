@@ -1,0 +1,34 @@
+name: Uke pencil iOS 27
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-pencil.yml']
+permissions:
+  contents: read
+jobs:
+  pencil:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/NativeFocusPenPro
+          ref: 30cd94fb43578dc0f741b6e048b37c74c66763ff
+          persist-credentials: false
+      - name: Build unsigned pencil service for local identity binding
+        run: |
+          app=$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_[0-9]*.app"),key=lambda p:tuple(map(int,re.findall(r"[0-9]+",p)))))')
+          sudo xcode-select -s "$app/Contents/Developer"
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          Path('template.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier='org.unixnu.uke.pencild',CFBundleName='Uke Pencil',NSBluetoothAlwaysUsageDescription='Connects the selected Xiaomi Focus Pen Pro.',UIBackgroundModes=['bluetooth-central'],UkeP81cHostAddress=bytes(6))))
+          PY
+          xcrun clang -target arm64e-apple-ios27.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -fobjc-arc -fblocks -Xclang -fptrauth-block-descriptor-pointers -Wl,-fixup_chains -Wl,-no_adhoc_codesign -O2 -Wall -Wextra -Werror -Wl,-sectcreate,__TEXT,__info_plist,template.plist UkePencilPair.m UkePenRadio.m UkePenRadioProtocol.c -framework CoreBluetooth -framework Foundation -framework IOKit -o uke-pencild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pencil
+          path: |
+            uke-pencild
+            template.plist
