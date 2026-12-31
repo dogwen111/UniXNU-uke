@@ -1,6 +1,11 @@
 name: uke 24A446 Apple RELEASE LTO
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        options: [macos-15-intel, macos-26]
+        default: macos-15-intel
   push:
     branches: [main]
     paths: ['.github/workflows/uke-reference.yml']
@@ -8,7 +13,7 @@ permissions:
   contents: write
 jobs:
   reference:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     env:
       XNU_KERNEL_CHAINED_FIXUPS: '1'
@@ -86,11 +91,17 @@ jobs:
               break
             fi
           done
+          if [[ "${{ inputs.runner || 'macos-26' }}" == macos-26 ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+            xcodebuild -version | grep '17F113'
+          fi
           { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
           # Apple clang 17 omits the ARMv8.2 macro required by the AMP scheduler.
           xcrun clang -arch arm64e -dM -E -x c /dev/null > result/target-macros.txt
           grep -q '__ARM_FEATURE_ATOMICS' result/target-macros.txt
-          sed -i '' 's/-DXNU_NATIVE_PAN=1/-D__ARM_ARCH_8_2__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
+          if ! grep -q '__ARM_ARCH_8_2__' result/target-macros.txt; then
+            sed -i '' 's/-DXNU_NATIVE_PAN=1/-D__ARM_ARCH_8_2__=1 -DXNU_NATIVE_PAN=1/' comparison/scripts/build-fileset-release-reference.py
+          fi
           cat >rebuild-drivers.py <<'PY'
           from pathlib import Path
           import subprocess as sp, json, sys
