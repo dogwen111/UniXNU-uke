@@ -4,7 +4,7 @@ on:
     inputs:
       runner:
         type: choice
-        options: [macos-15-intel, macos-26]
+        options: [macos-15-intel, macos-26, macos-latest]
         default: macos-15-intel
   push:
     branches: [main]
@@ -13,7 +13,7 @@ permissions:
   contents: write
 jobs:
   reference:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     env:
       XNU_KERNEL_CHAINED_FIXUPS: '1'
@@ -91,7 +91,7 @@ jobs:
               break
             fi
           done
-          if [[ "${{ inputs.runner || 'macos-26' }}" == macos-26 ]]; then
+          if [[ "${{ inputs.runner || 'macos-latest' }}" != macos-15-intel ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
             xcodebuild -version | grep '17F113'
           fi
