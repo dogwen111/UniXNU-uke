@@ -1,0 +1,62 @@
+name: uke 24A446 Apple RELEASE LTO
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  reference:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      XNU_KERNEL_CHAINED_FIXUPS: '1'
+      UNIXNU_IOS_VERSION: '27.0'
+      UNIXNU_XNU_DARWIN: '25.5.0'
+      UNIXNU_XNU_VERSION: '12377.121.6'
+      ZERO_AR_DATE: '1'
+    steps:
+      - name: Verify draft input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name=="uke-reference-inputs-24A446") | .assets[] | select(.name=="uke-reference-inputs.tar.gz") | .id')
+          [[ "$id" =~ ^[0-9]+$ ]] || { echo 'Missing or ambiguous draft asset'; exit 1; }
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" >inputs.tar.gz
+          echo '33f0b309d34716c4bd59b6039ec6dc343e267d6b5e54b81764193a1d29f642cc  inputs.tar.gz' | shasum -a 256 -c -
+          mkdir comparison result
+          tar xzf inputs.tar.gz -C comparison
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build comparison kernel
+        run: |
+          set -euo pipefail
+          if test -d /Applications/Xcode_26.6.app; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          fi
+          { xcodebuild -version; xcrun clang --version; xcrun --sdk iphoneos --show-sdk-path; } | tee result/toolchain.txt
+          python3 comparison/scripts/build-fileset-release-reference.py --tree comparison --lto
+          cd comparison/build/xnu/fileset-reference
+          k=mach.release.bcm2837.unstripped.noctf
+          test -s "$k"
+          file "$k"
+          shasum -a 256 "$k" | tee "$GITHUB_WORKSPACE/result/SHA256SUMS"
+          echo "2f9eabe43241bb9b64d367151d79d660e81e3ec7fee8399c3f37a0f5ba3b5aa8  $k" | shasum -a 256 -c - || echo '::warning::Candidate differs from pinned kernel. Local prelink validation required.'
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p result
+          d=comparison/build/xnu/fileset-reference
+          cp "$d"/mach.release.bcm2837.unstripped.* "$d"/*/{lto-command.json,inputs.json,omitted-unavailable-forced-exports.json} result/ 2>/dev/null || true
+          for log in "$d"/*/lto-build.log; do
+            if test -f "$log"; then
+              grep -E 'error:|Undefined symbols|ld: |not found' "$log" | tail -40 | cut -c1-300 || true
+              gzip -c "$log" >result/lto.log.gz
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uke-24A446-reference
+          path: result/
+          retention-days: 7
