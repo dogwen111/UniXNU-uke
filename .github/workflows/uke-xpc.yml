@@ -1,0 +1,50 @@
+name: Uke final launchd validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-xpc.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bluetooth-cache
+          run-id: 52999181858
+          github-token: ${{ github.token }}
+          path: cache
+      - name: Parse identical final launchd bytes in Apple libxpc
+        run: |
+          python3 - <<'PY'
+          import plistlib,ctypes as c,hashlib
+          from pathlib import Path
+          p=plistlib.loads(Path('cache/launchd.plist').read_bytes())
+          label='org.unixnu.uke.pencild'
+          key='/System/Library/LaunchDaemons/'+label+'.plist'
+          assert key not in p['LaunchDaemons']
+          p['LaunchDaemons'][key]=dict(Label=label,ProgramArguments=['/usr/sbin/uke-pencild'],RunAtLoad=True,KeepAlive=True,ThrottleInterval=10,UserName='root',ProcessType='Interactive',Umask=0o77)
+          raw=plistlib.dumps(p,fmt=plistlib.FMT_BINARY,sort_keys=False)
+          digest=hashlib.sha256(raw).hexdigest()
+          print(digest)
+          assert digest=='43d7256bb348e2cd52eb5ff8fefda61187c983b3b6750dfa7d9ddcd7a23b3ca5'
+          x=c.CDLL('/usr/lib/system/libxpc.dylib')
+          v=c.c_void_p
+          def call(name,ret,types,*args):
+              f=getattr(x,name);f.argtypes=types;f.restype=ret
+              return f(*args)
+          obj=call('xpc_create_from_plist',v,[v,c.c_size_t],c.create_string_buffer(raw),len(raw))
+          assert obj
+          def get(o,k):return call('xpc_dictionary_get_value',v,[v,c.c_char_p],o,k.encode())
+          jobs=get(obj,'LaunchDaemons')
+          assert jobs and call('xpc_dictionary_get_count',c.c_size_t,[v],jobs)==717
+          for k,j in p['LaunchDaemons'].items():
+              assert get(jobs,k)
+          args=get(get(jobs,key),'ProgramArguments')
+          assert args and call('xpc_array_get_string',c.c_char_p,[v,c.c_size_t],args,0)==b'/usr/sbin/uke-pencild'
+          print('PASS 717 jobs and pencil path')
+          PY
