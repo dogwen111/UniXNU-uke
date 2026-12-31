@@ -73,9 +73,25 @@ jobs:
           PY
       - name: Build and audit NativeMetal
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/build-native-metal-plugin.py')
+          s=p.read_text().replace('native-metal-plugin-ios27/NativeAdrenoMetal.bundle','native-metal-plugin-ios27/NativeAdrenoMetalV2.bundle')
+          s=s.replace("'NativeAdrenoMetal'","'NativeAdrenoMetalV2'").replace("'NativeAdrenoMetalDevice'","'NativeAdrenoMetalV2Device'")
+          s=s.replace('org.blu-sharky.NativeAdrenoMetal','org.unixnu.NativeAdrenoMetalV2')
+          s=s.replace("'-x', 'objective-c++', *mm_files","'-DNativeAdrenoMetalDevice=NativeAdrenoMetalV2Device', '-x', 'objective-c++', *mm_files")
+          assert '-DNativeAdrenoMetalDevice=' in s
+          p.write_text(s)
+          p=Path('scripts/make-gpu-addon.py')
+          p.write_text(p.read_text().replace('NativeAdrenoMetal','NativeAdrenoMetalV2'))
+          PY
           python3 -u scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
       - name: Package signed GPU bundle
         run: |
+          exe=build/native-metal-plugin-ios27/NativeAdrenoMetalV2.bundle/NativeAdrenoMetalV2
+          codesign --verify --strict "$(dirname "$exe")"
+          strings "$exe" > "$RUNNER_TEMP/classes.txt"
+          grep -Fx NativeAdrenoMetalV2Device "$RUNNER_TEMP/classes.txt"
           python3 scripts/make-gpu-addon.py --publish --no-daemon build/native-metal-plugin-ios27/gpuaddon.bin
           shasum -a 256 drivers/Adreno740/NativeAdrenoABI.h drivers/GopFramebuffer/NativeGOPWire.h > build/native-metal-plugin-ios27/ABI.sha256
           tar -C build -czf uke-metal.tar.gz native-metal-plugin-ios27
