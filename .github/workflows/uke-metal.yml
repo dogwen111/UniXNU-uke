@@ -34,16 +34,33 @@ jobs:
           ref: 9c23b508716d5aef18e2cbc319fcb7c8c1e00444
           path: drivers/GopFramebuffer
           persist-credentials: false
-      - name: Build and audit iOS 27 NativeMetal
+      - name: Verify ABI and prepare compiler tools
         run: |
           set -euo pipefail
           echo '64656b3ae2260822ea4992afe9152d2e5acc1ac9fe7068f2a5d096afed6173d6  drivers/Adreno740/NativeAdrenoABI.h' | shasum -a 256 -c -
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
-          rustup toolchain install 1.98.0 --profile minimal --component rust-src
-          for t in llvm ninja bison; do brew list --versions "$t" || brew install "$t"; done
-          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix bison)/bin:$PATH"
-          python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src,llvm-tools-preview
+          tools="$(rustc +1.98.0 --print sysroot)/lib/rustlib/$(rustc +1.98.0 -vV | awk '/^host:/ {print $2}')/bin"
+          "$tools/llvm-objcopy" --version
+          echo "$tools" >> "$GITHUB_PATH"
+          python3 -m venv .cache/mesa-venv
+          .cache/mesa-venv/bin/pip install ninja -r scripts/requirements-adreno-compiler.txt
+          echo "$PWD/.cache/mesa-venv/bin" >> "$GITHUB_PATH"
+          test -x /usr/local/opt/bison/bin/bison || HOMEBREW_NO_AUTO_UPDATE=1 brew install bison
+          echo "/usr/local/opt/bison/bin" >> "$GITHUB_PATH"
+      - name: Build pinned Mesa compiler archives
+        run: |
+          PYTHONPATH=scripts python3 -u - <<'PY'
+          import runpy
+          m=runpy.run_path('scripts/build-native-metal-plugin.py')
+          m['ensure_mesa_compiler_archives'](m['TARGET_CONFIG']['ios27']['default_mesa'],m['DEFAULT_MESA_SRC'],'ios27')
+          PY
+      - name: Build and audit NativeMetal
+        run: |
+          python3 -u scripts/build-native-metal-plugin.py --target ios27 --pagesize 4096
+      - name: Package signed GPU bundle
+        run: |
           python3 scripts/make-gpu-addon.py --publish --no-daemon build/native-metal-plugin-ios27/gpuaddon.bin
           shasum -a 256 drivers/Adreno740/NativeAdrenoABI.h drivers/GopFramebuffer/NativeGOPWire.h > build/native-metal-plugin-ios27/ABI.sha256
           tar -C build -czf uke-metal.tar.gz native-metal-plugin-ios27
