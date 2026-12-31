@@ -1,11 +1,14 @@
 name: uke 24A446 Apple RELEASE LTO
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uke-reference.yml']
 permissions:
   contents: write
 jobs:
   reference:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       XNU_KERNEL_CHAINED_FIXUPS: '1'
