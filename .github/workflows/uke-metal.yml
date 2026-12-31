@@ -38,7 +38,12 @@ jobs:
         run: |
           set -euo pipefail
           echo '64656b3ae2260822ea4992afe9152d2e5acc1ac9fe7068f2a5d096afed6173d6  drivers/Adreno740/NativeAdrenoABI.h' | shasum -a 256 -c -
+          ls -d /Applications/Xcode*.app
+          app=$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_[0-9]*.app"),key=lambda p:tuple(map(int,re.findall(r"[0-9]+",p)))))')
+          sudo xcode-select -s "$app/Contents/Developer"
           xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          grep -hE 'MTLFunctionReflection :|MTL(Buffer|Texture)SparseTierNone' "$sdk"/System/Library/Frameworks/Metal.framework/Headers/*.h || true
           xcrun --sdk iphoneos --show-sdk-path
           rustup toolchain install 1.98.0 --profile minimal --component rust-src,llvm-tools-preview
           tools="$(rustc +1.98.0 --print sysroot)/lib/rustlib/$(rustc +1.98.0 -vV | awk '/^host:/ {print $2}')/bin"
